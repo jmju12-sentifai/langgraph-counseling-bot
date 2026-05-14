@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+langgraph
+langchain-google-genai
+langchain-core
+google-generativeai
+supabase
+python-dotenv
+pydantic
+httpx
