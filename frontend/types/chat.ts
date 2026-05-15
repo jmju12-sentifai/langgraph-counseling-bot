@@ -5,6 +5,8 @@ export interface Message {
   content: string;
   intent?: "joke" | "counsel";
   createdAt?: string;
+  progress?: string;
+  isStreaming?: boolean;
 }
 
 export interface Session {

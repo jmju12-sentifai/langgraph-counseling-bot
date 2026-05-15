@@ -3,7 +3,7 @@
 
 import { useState, useCallback, useEffect } from "react";
 import { Message, SessionRecord } from "@/types/chat";
-import { createSession, sendChatMessage, getChatHistory, getSessions } from "@/lib/api";
+import { createSession, sendChatMessageStream, getChatHistory, getSessions } from "@/lib/api";
 
 export function useChat() {
   const [sessionId, setSessionId] = useState<string>("");
@@ -76,34 +76,60 @@ export function useChat() {
         content: text,
       };
 
-      setMessages((prev) => [...prev, userMessage]);
+      const assistantId = `assistant-${Date.now()}`;
+      const assistantPlaceholder: Message = {
+        id: assistantId,
+        role: "assistant",
+        content: "",
+        isStreaming: true,
+      };
+
+      setMessages((prev) => [...prev, userMessage, assistantPlaceholder]);
       setIsLoading(true);
 
+      const patch = (updater: (m: Message) => Message) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? updater(m) : m))
+        );
+      };
+
       try {
-        const response = await sendChatMessage({
-          session_id: sessionId,
-          message: text,
-        });
-
-        const assistantMessage: Message = {
-          id: `assistant-${Date.now()}`,
-          role: "assistant",
-          content: response.response,
-          intent: response.intent as "joke" | "counsel",
-        };
-
-        setMessages((prev) => [...prev, assistantMessage]);
+        await sendChatMessageStream(
+          { session_id: sessionId, message: text },
+          {
+            onIntent: (intent) =>
+              patch((m) => ({ ...m, intent: intent as Message["intent"] })),
+            onProgress: (progress) => patch((m) => ({ ...m, progress })),
+            onToken: (token) =>
+              patch((m) => ({ ...m, content: m.content + token })),
+            onDone: ({ intent, response }) =>
+              patch((m) => ({
+                ...m,
+                intent: intent as Message["intent"],
+                content: response,
+                progress: undefined,
+                isStreaming: false,
+              })),
+            onError: (detail) => {
+              console.error("stream error:", detail);
+              patch((m) => ({
+                ...m,
+                content: m.content || "죄송합니다. 오류가 발생했습니다. 다시 시도해 주세요.",
+                isStreaming: false,
+                progress: undefined,
+              }));
+            },
+          }
+        );
         await fetchSessions();
       } catch (error) {
         console.error("Failed to send message:", error);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `error-${Date.now()}`,
-            role: "assistant",
-            content: "죄송합니다. 오류가 발생했습니다. 다시 시도해 주세요.",
-          },
-        ]);
+        patch((m) => ({
+          ...m,
+          content: "죄송합니다. 오류가 발생했습니다. 다시 시도해 주세요.",
+          isStreaming: false,
+          progress: undefined,
+        }));
       } finally {
         setIsLoading(false);
       }
